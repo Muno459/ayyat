@@ -57,12 +57,22 @@ struct WrappingHStack: Layout {
                 xOffset = 0
             }
 
+            // Propose the exact size we computed during arrange. If
+            // the child was width-constrained (oversized natural
+            // width), this is what makes it actually render with
+            // internal line wrapping at place-time. Using
+            // `.unspecified` here would let the child snap back to
+            // its single-line natural size and escape the row.
+            let constrainedSize = result.sizes[index]
             subviews[index].place(
                 at: CGPoint(
                     x: bounds.minX + position.x + xOffset,
                     y: bounds.minY + position.y
                 ),
-                proposal: .unspecified
+                proposal: ProposedViewSize(
+                    width: constrainedSize.width,
+                    height: constrainedSize.height
+                )
             )
         }
     }
@@ -72,6 +82,11 @@ struct WrappingHStack: Layout {
         var positions: [CGPoint]
         var lineWidths: [CGFloat]
         var lineIndices: [Int]
+        /// Per-subview rendered size. We persist this from arrange()
+        /// to placeSubviews() so oversized children stay constrained
+        /// at place-time (they'd otherwise snap back to their natural
+        /// single-line width and escape the row).
+        var sizes: [CGSize]
     }
 
     private func arrange(proposal: ProposedViewSize, subviews: Subviews) -> ArrangeResult {
@@ -92,7 +107,23 @@ struct WrappingHStack: Layout {
         var totalWidth: CGFloat = 0
 
         for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
+            // First ask the child for its natural width. If it wants
+            // more than a single row can offer (e.g. a 45-character
+            // English slice like "[His being above all creation], and
+            // made them" — happens at 2:29:13 because the LLM grouped
+            // a long bracketed clarification with the verb phrase),
+            // re-propose with a row-width constraint so the child wraps
+            // INTERNALLY (Text supports multi-line). Without this,
+            // oversized children escape the viewport horizontally.
+            let natural = subview.sizeThatFits(.unspecified)
+            let size: CGSize
+            if natural.width > maxWidth {
+                size = subview.sizeThatFits(
+                    ProposedViewSize(width: maxWidth, height: nil)
+                )
+            } else {
+                size = natural
+            }
             sizes.append(size)
 
             if currentX + size.width > maxWidth && currentX > 0 {
@@ -154,7 +185,8 @@ struct WrappingHStack: Layout {
             size: CGSize(width: totalWidth, height: currentY + lineHeight),
             positions: positions,
             lineWidths: lineWidths,
-            lineIndices: rowOfIndex
+            lineIndices: rowOfIndex,
+            sizes: sizes
         )
     }
 

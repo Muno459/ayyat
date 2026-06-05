@@ -40,50 +40,75 @@ struct BetaWelcomeSheet: View {
     // MARK: - Page 1: thank-you + feedback acknowledgement
 
     private var page1: some View {
-        VStack(spacing: 0) {
-            brandIcon
-                .padding(.top, 50)
+        ScrollView {
+            VStack(spacing: 0) {
+                brandIcon
+                    .padding(.top, 40)
+                    .padding(.bottom, 20)
+
+                Text("آيات")
+                    .font(.custom("Amiri", size: 44))
+                    .foregroundStyle(AyyatColors.primary)
+                    .padding(.bottom, 6)
+
+                Text("Thank you for beta testing")
+                    .font(.system(size: 13, weight: .semibold))
+                    .tracking(2)
+                    .foregroundStyle(AyyatColors.textSecondary)
+                    .textCase(.uppercase)
+                    .padding(.bottom, 10)
+
+                Text("Your feedback shaped this build")
+                    .font(.system(size: 23, weight: .bold))
+                    .foregroundStyle(AyyatColors.textPrimary)
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(4)
+                    .padding(.horizontal, 32)
+                    .padding(.bottom, 16)
+
+                Text("Every report below came in anonymously — no name attached, no recognition asked for, just sincere observations sent in the quiet. Jazākum Allāhu khairan. Here's what you fixed:")
+                    .font(.system(size: 14))
+                    .foregroundStyle(AyyatColors.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(3)
+                    .padding(.horizontal, 32)
+                    .padding(.bottom, 24)
+
+                VStack(spacing: 16) {
+                    row(
+                        icon: "textformat",
+                        title: "“Show under each ayah” now works",
+                        body: "Translation, Transliteration, and None now each take effect in every reading mode — no longer stuck on English."
+                    )
+                    row(
+                        icon: "character.book.closed",
+                        title: "Words stay learned everywhere",
+                        body: "A word you know now reads in Arabic consistently across every ayah and surah — even with a prefix like the وَ in “and from” (وَمِن). Fixes مِن, ٱلنَّاس in An-Nās, and more."
+                    )
+                    row(
+                        icon: "arrow.right.arrow.left",
+                        title: "Complete ayahs read right-to-left",
+                        body: "A fully-Arabic ayah now always flows right-to-left, even in LTR mode where it used to appear reversed."
+                    )
+                    row(
+                        icon: "sun.max",
+                        title: "Ayah of the Day opens the ayah",
+                        body: "Tapping it now scrolls straight to the exact verse instead of the top of the surah."
+                    )
+                    row(
+                        icon: "rectangle.compress.vertical",
+                        title: "Long ayahs & smoother audio",
+                        body: "Long verses like 2:29 no longer run off the screen, and playback now scrolls to the start of each ayah, not its middle."
+                    )
+                    row(
+                        icon: "moon.stars",
+                        title: "No more double Bismillah",
+                        body: "Al-Fātiḥah showed the Bismillah twice — its first ayah already is the Bismillah. Now it appears once."
+                    )
+                }
+                .padding(.horizontal, 24)
                 .padding(.bottom, 24)
-
-            Text("آيات")
-                .font(.custom("Amiri", size: 44))
-                .foregroundStyle(AyyatColors.primary)
-                .padding(.bottom, 6)
-
-            Text("Thank you for beta testing")
-                .font(.system(size: 13, weight: .semibold))
-                .tracking(2)
-                .foregroundStyle(AyyatColors.textSecondary)
-                .textCase(.uppercase)
-                .padding(.bottom, 10)
-
-            Text("Your feedback shaped this build")
-                .font(.system(size: 23, weight: .bold))
-                .foregroundStyle(AyyatColors.textPrimary)
-                .multilineTextAlignment(.center)
-                .lineSpacing(4)
-                .padding(.horizontal, 32)
-                .padding(.bottom, 18)
-
-            Text("All feedback came in anonymously. No name attached, no recognition asked for, just sincere observations sent in the quiet.")
-                .font(.system(size: 14))
-                .foregroundStyle(AyyatColors.textSecondary)
-                .multilineTextAlignment(.center)
-                .lineSpacing(3)
-                .padding(.horizontal, 32)
-                .padding(.bottom, 26)
-
-            VStack(spacing: 14) {
-                row(
-                    icon: "checkmark.seal.fill",
-                    title: "What changed this round",
-                    body: "We no longer use the Quran.com word-by-word data for our main engine. We built our own in-house per-word data using Saheeh International, which fixes many of the problems you reported. We still use Quran.com data for other things."
-                )
             }
-            .padding(.horizontal, 24)
-            .padding(.bottom, 12)
-
-            Spacer(minLength: 0)
         }
     }
 
@@ -258,7 +283,7 @@ struct BetaWelcomeSheet: View {
                 // Versioned key — each build with material changes
                 // increments the suffix so existing testers see the
                 // welcome sheet again for the new round.
-                UserDefaults.standard.set(true, forKey: "hasSeenBetaWelcome_v21")
+                UserDefaults.standard.set(true, forKey: "hasSeenBetaWelcome_v23")
                 Haptics.light()
                 dismiss()
             } else {

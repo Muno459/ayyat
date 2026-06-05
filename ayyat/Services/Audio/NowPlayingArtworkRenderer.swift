@@ -15,7 +15,7 @@ enum NowPlayingArtworkRenderer {
     /// would chew the CPU. `nonisolated(unsafe)` is OK here because all
     /// accesses go through the `cacheLock`.
     private nonisolated(unsafe) static var cache: [Int: UIImage] = [:]
-    private nonisolated(unsafe) static let cacheLock = NSLock()
+    private static let cacheLock = NSLock()
 
     @MainActor
     static func render(chapter: Chapter) -> UIImage {

@@ -13,6 +13,18 @@ struct VerseReaderView: View {
 
     @State private var showSubstitutionControls = false
     @State private var showChapterInfo = false
+    @State private var showThemesTOC = false
+    /// Tafsir-derived section themes for the current surah, loaded
+    /// alongside verses. The reader renders a section divider above
+    /// the first verse of each theme range; the surah TOC lists them.
+    @State private var themes: [AyahTheme] = []
+    /// Map from ayah-number to the AyahTheme that STARTS at that ayah.
+    /// Used to decide whether to render a section divider in the
+    /// ForEach above a given verse.
+    @State private var themeStartByAyah: [Int: AyahTheme] = [:]
+    /// Set when a theme's section-divider banner is tapped — opens a
+    /// sheet showing the QUL full narrative summary for that range.
+    @State private var detailedTheme: AyahTheme?
     @State private var scrollPosition: String?
     /// Last verse the USER actually scrolled to / opened. Distinguished
     /// from `scrollPosition` because that one is also written by the
@@ -99,6 +111,20 @@ struct VerseReaderView: View {
                         .font(BayanFonts.arabic(14))
                         .foregroundStyle(AyyatColors.textSecondary)
                 }
+            }
+
+            // Surah table of contents. Lifted to its own toolbar slot
+            // (not buried in the menu) because it's the primary
+            // navigation surface for any surah longer than a screen.
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    showThemesTOC = true
+                } label: {
+                    Image(systemName: "list.bullet.indent")
+                        .font(.system(size: 14, weight: .medium))
+                }
+                .accessibilityLabel("Surah contents")
+                .disabled(themes.isEmpty)
             }
 
             ToolbarItem(placement: .topBarTrailing) {
@@ -204,6 +230,25 @@ struct VerseReaderView: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
+        .sheet(isPresented: $showThemesTOC) {
+            SurahThemesSheet(chapter: chapter, themes: themes) { verseKey in
+                // Jump the reader to the start of the tapped section.
+                // Marked as a manual move so the scroll-position
+                // onChange treats it as the user's "Continue Reading"
+                // position, not as an audio-driven advance.
+                manualScrollPosition = verseKey
+                withAnimation(.easeInOut(duration: 0.3)) {
+                    scrollPosition = verseKey
+                }
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
+        .sheet(item: $detailedTheme) { theme in
+            ThemeDetailSheet(theme: theme)
+                .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
+        }
         // Tie load + session start to chapter identity so unrelated
         // SwiftUI rebuilds (vocabulary store updates, etc.) don't cancel
         // mid-load or fire startSession() a second time. `.onAppear`
@@ -233,6 +278,18 @@ struct VerseReaderView: View {
 
             await quranStore.loadVerses(for: chapter)
 
+            // Load tafsir-derived section themes alongside verses.
+            // Lightweight (avg ~10 rows per surah, ~250 max). Loaded
+            // off-main, hopped back to apply to view state.
+            let chapterId = chapter.id
+            let loadedThemes: [AyahTheme] = (try? await Task.detached(priority: .utility) {
+                try QuranDatabase.shared.fetchThemes(forChapter: chapterId)
+            }.value) ?? []
+            themes = loadedThemes
+            themeStartByAyah = Dictionary(
+                uniqueKeysWithValues: loadedThemes.map { ($0.ayahFrom, $0) }
+            )
+
             // Background prefetch — fire the audio file fetch + buffer
             // so the very first Play tap (or Lock Screen play command)
             // has no wait. Skip if we're already loaded for this chapter.
@@ -258,8 +315,22 @@ struct VerseReaderView: View {
                 }
             }
 
-            // Scroll to last read position if returning to same surah
-            if userStore.lastReadChapterId == chapter.id,
+            // A specific target verse (e.g. tapped from "Ayah of the
+            // Day") takes precedence over the last-read position. Match
+            // it to THIS chapter, consume it, then scroll once verses
+            // are laid out. Without this, the card dropped the user at
+            // the top of the surah instead of the ayah (tester report).
+            if let target = nav.pendingVerseKey,
+               target.split(separator: ":").first.map(String.init) == String(chapter.id) {
+                nav.pendingVerseKey = nil
+                try? await Task.sleep(for: .milliseconds(300))
+                manualScrollPosition = target
+                withAnimation(.easeInOut(duration: 0.3)) {
+                    scrollPosition = target
+                }
+            }
+            // Otherwise scroll to last read position if returning to same surah
+            else if userStore.lastReadChapterId == chapter.id,
                let lastVerse = userStore.lastReadVerseKey {
                 try? await Task.sleep(for: .milliseconds(300))
                 scrollPosition = lastVerse
@@ -346,12 +417,29 @@ struct VerseReaderView: View {
     private var verseScrollView: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
-                // Bismillah header (for all surahs except At-Tawbah)
-                if chapter.id != 9 {
+                // Decorative Bismillah header. Suppressed for:
+                //   - At-Tawbah (9): the only surah with no basmala.
+                //   - Al-Fatiha (1): its verse 1:1 *is* the basmala, so a
+                //     decorative header on top renders the Bismillah twice
+                //     (tester report). Verse 1:1 already shows it.
+                if chapter.id != 9 && chapter.id != 1 {
                     bismillahHeader
                 }
 
                 ForEach(quranStore.currentVerses) { verse in
+                    // Render a tafsir-style section divider above the
+                    // FIRST verse of each theme range. Renders once per
+                    // range; subsequent verses in the range have no
+                    // divider above them so the section "owns" the
+                    // passage cleanly. Tapping the divider opens a
+                    // sheet with the full QUL narrative summary.
+                    if let theme = themeStartByAyah[verse.verseNumber] {
+                        ThemeSectionDivider(theme: theme) { tapped in
+                            detailedTheme = tapped
+                        }
+                        .id("theme-\(theme.id)")
+                    }
+
                     VerseCell(
                         verse: verse,
                         isCurrentVerse: audioManager.currentVerseKey == verse.verseKey,
@@ -428,7 +516,12 @@ struct VerseReaderView: View {
                 Color.clear.frame(height: 100)
             }
         }
-        .scrollPosition(id: $scrollPosition, anchor: .center)
+        // Anchor at the top, slightly below the nav bar, so when audio
+        // advances to a new verse the FIRST line of that verse is what
+        // you see — not the middle of it. `.center` was what the user
+        // flagged as confusing: long verses (like 2:29) would land
+        // half-off-screen with the player bar covering the top half.
+        .scrollPosition(id: $scrollPosition, anchor: UnitPoint(x: 0.5, y: 0.08))
     }
 
     @ViewBuilder

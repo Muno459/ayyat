@@ -58,3 +58,7 @@ ayyat/Resources/Data/quran.db.pre-morphology-backup
 scripts/morphology_ingest/*.db
 scripts/morphology_ingest/*.db.zip
 scripts/align_translation_to_words/logs/
+
+# Enrichment tooling artifacts
+scripts/**/logs/
+scripts/**/*.db

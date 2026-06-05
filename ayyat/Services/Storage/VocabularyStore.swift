@@ -156,7 +156,21 @@ final class VocabularyStore {
             for: word, saheeh: saheeh, isFirstWord: isFirstWord
         )
         let arabicText = word.textUthmani ?? word.textImlaei ?? ""
-        let transliterationText = word.transliteration?.text ?? arabicText
+        let rawTransliteration = word.transliteration?.text ?? arabicText
+
+        // Capitalise the FIRST word of the ayah when it's substituted
+        // to transliteration, so the line doesn't start with a lowercase
+        // letter. QF's transliteration field is lowercase by default;
+        // without this fix, an ayah like 1:1 with بِسْمِ substituted
+        // would visually start as "bismi the name of Allāh" — which
+        // reads like a sentence fragment. Every subsequent word stays
+        // verbatim from QF (no per-word casing inference).
+        let transliterationText: String = {
+            guard useTransliteration, isFirstWord,
+                  let first = rawTransliteration.first, first.isLowercase
+            else { return rawTransliteration }
+            return first.uppercased() + rawTransliteration.dropFirst()
+        }()
 
         // The user picked their learning track in Settings / Onboarding —
         // Arabic Script or Transliteration. That choice is absolute: a
@@ -354,9 +368,20 @@ final class VocabularyStore {
         // 0.85) would substitute anything — the slider felt dead until
         // the very end, then snapped 100% Arabic at 85%. With the hash
         // spread, slider 30% substitutes ~25 % of unseen words, slider
-        // 50 % does ~50 %, etc. The mapping is deterministic so the
-        // same words substitute at the same threshold across sessions.
-        let hash = abs(word.id.hashValue) % 1000
+        // 50 % does ~50 %, etc.
+        //
+        // Hash by LEMMA, not word.id: every occurrence of the same lemma
+        // must score identically, otherwise the same word substitutes on
+        // one ayah and not the next (tester report: ٱلنَّاسِ in An-Nās
+        // only "registered" on ayah 2). lemmaId is stable across the
+        // whole muṣḥaf; fall back to the normalised surface form, then
+        // word.id only when no morphology shipped for that token.
+        let hashSource: Int = {
+            if let lid = word.lemmaId { return lid }
+            let stem = word.lemmaText ?? Self.normalizeArabic(arabicText)
+            return stem.isEmpty ? word.id : abs(stem.hashValue)
+        }()
+        let hash = abs(hashSource.hashValue) % 1000
         return 0.10 + Double(hash) / 1000.0 * 0.85
     }
 
@@ -550,25 +575,67 @@ final class VocabularyStore {
 
     // MARK: - Common Words
 
-    private func isCommonQuranicWord(_ arabic: String) -> Bool {
-        let common: Set<String> = [
-            "ٱللَّهِ", "ٱللَّهُ", "ٱللَّهَ",
-            "رَبِّ", "رَبَّ", "رَبُّ",
-            "بِسْمِ",
-            "ٱلرَّحْمَـٰنِ",
-            "ٱلرَّحِيمِ",
-            "قَالَ",
-            "ٱلَّذِينَ", "ٱلَّذِى",
-            "كَانَ",
-            "إِنَّ",
-            "مِنَ", "مِن",
-            "عَلَىٰ",
-            "فِى", "فِي",
-            "لَا",
-            "مَا",
-            "هُوَ",
+    /// The common-word seed list, in fully-vocalised muṣḥaf spelling.
+    private static let commonWordsRaw: Set<String> = [
+        "ٱللَّهِ", "ٱللَّهُ", "ٱللَّهَ",
+        "رَبِّ", "رَبَّ", "رَبُّ",
+        "بِسْمِ",
+        "ٱلرَّحْمَـٰنِ",
+        "ٱلرَّحِيمِ",
+        "قَالَ",
+        "ٱلَّذِينَ", "ٱلَّذِى",
+        "كَانَ",
+        "إِنَّ",
+        "مِنَ", "مِن",
+        "عَلَىٰ",
+        "فِى", "فِي",
+        "لَا",
+        "مَا",
+        "هُوَ",
+    ]
+
+    /// Diacritic-stripped, alef-normalised forms of the common words,
+    /// precomputed once so the per-word check is a couple of set lookups.
+    private static let commonWordsNormalized: Set<String> =
+        Set(commonWordsRaw.map(normalizeArabic))
+
+    /// Strip Arabic diacritics (ḥarakāt, tanwīn, shadda, sukūn, dagger
+    /// alef, tatweel) and fold the alef variants (ٱ أ إ آ) to bare alef.
+    /// Used so surface-form matching ignores vocalisation differences.
+    nonisolated static func normalizeArabic(_ s: String) -> String {
+        let strip: Set<Unicode.Scalar> = [
+            "\u{064B}", "\u{064C}", "\u{064D}", "\u{064E}", "\u{064F}",
+            "\u{0650}", "\u{0651}", "\u{0652}", "\u{0653}", "\u{0654}",
+            "\u{0655}", "\u{0670}", "\u{0640}",
         ]
-        return common.contains(arabic)
+        var out = String.UnicodeScalarView()
+        for u in s.unicodeScalars where !strip.contains(u) {
+            switch u {
+            case "\u{0671}", "\u{0623}", "\u{0625}", "\u{0622}":
+                out.append("\u{0627}")  // alef variants → ا
+            default:
+                out.append(u)
+            }
+        }
+        return String(out)
+    }
+
+    /// True for high-frequency particles/names that should substitute
+    /// first. Matching is normalised AND clitic-aware: a leading
+    /// conjunction/preposition proclitic (و/ف and, where applicable,
+    /// ب/ك/ل) does not change the underlying word, so وَمِن must match
+    /// the same as مِن. Without this, the و in "and from" defeated the
+    /// match and the word reverted to English (tester report).
+    private func isCommonQuranicWord(_ arabic: String) -> Bool {
+        let n = Self.normalizeArabic(arabic)
+        if Self.commonWordsNormalized.contains(n) { return true }
+        // Peel a single leading proclitic and retry. Safe against false
+        // positives because the target set is tiny and specific.
+        if let first = n.first, "وفبكل".contains(first) {
+            let stripped = String(n.dropFirst())
+            if Self.commonWordsNormalized.contains(stripped) { return true }
+        }
+        return false
     }
 
     // MARK: - Persistence

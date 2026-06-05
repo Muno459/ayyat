@@ -19,10 +19,19 @@ struct VerseStudySheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var selected: Tab = .tafsir
+    /// Tafsir-derived theme that covers this verse, if any. Loaded on
+    /// .task and rendered as a small "About this passage" card above
+    /// the Tafsir/Lessons/Reflections segmented picker. Pure context
+    /// — clarifies where the verse sits in its narrative section.
+    @State private var theme: AyahTheme?
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                if let theme {
+                    themeCard(theme)
+                }
+
                 Picker("Section", selection: $selected) {
                     ForEach(Tab.allCases) { tab in
                         Text(tab.label).tag(tab)
@@ -50,7 +59,64 @@ struct VerseStudySheet: View {
                     Button("Done") { dismiss() }
                 }
             }
+            .task(id: verseKey) {
+                theme = await Self.loadTheme(for: verseKey)
+            }
         }
+    }
+
+    // MARK: - AyahTheme card
+
+    @ViewBuilder
+    private func themeCard(_ theme: AyahTheme) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("ABOUT THIS PASSAGE")
+                    .font(.system(size: 10, weight: .semibold))
+                    .tracking(1.4)
+                    .foregroundStyle(AyyatColors.textSecondary)
+                Spacer()
+                Text(theme.ayahRangeText)
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .foregroundStyle(AyyatColors.primary)
+                    .monospacedDigit()
+                    .padding(.horizontal, 8).padding(.vertical, 2)
+                    .background(Capsule().fill(AyyatColors.primary.opacity(0.10)))
+            }
+            Text(theme.themeShort)
+                .font(.system(size: 16, weight: .semibold, design: .serif))
+                .foregroundStyle(AyyatColors.textPrimary)
+            Text(theme.themeFull)
+                .font(.system(size: 13))
+                .foregroundStyle(AyyatColors.textSecondary)
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(AyyatColors.primary.opacity(0.04))
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(AyyatColors.primary.opacity(0.10))
+                .frame(height: 0.5)
+        }
+    }
+
+    /// Resolve the theme covering `verseKey` ("12:5" → the theme whose
+    /// ayah range includes 5). Loads off-main so it doesn't block
+    /// presentation. Nil result means the ayah falls outside any theme
+    /// range (rare — QUL covers 99.4% of ayahs).
+    private static func loadTheme(for verseKey: String) async -> AyahTheme? {
+        let parts = verseKey.split(separator: ":")
+        guard parts.count == 2,
+              let surah = Int(parts[0]),
+              let ayah = Int(parts[1])
+        else { return nil }
+        return await Task.detached(priority: .utility) {
+            let themes = (try? QuranDatabase.shared.fetchThemes(forChapter: surah)) ?? []
+            return themes.first { $0.ayahFrom <= ayah && $0.ayahTo >= ayah }
+        }.value
     }
 }
 

@@ -165,12 +165,36 @@ final class APIClient {
     }
 
     /// GET /chapters/{id}/info — themes, revelation context, summary.
-    func fetchChapterInfo(chapterNumber: Int, language: String = "en") async throws -> ChapterInfo {
+    /// Fetch QF chapter info, disk-cached. After the first successful
+    /// fetch the surah header's `short_text` is available offline and
+    /// without a network round-trip. Pass `forceRefresh: true` to
+    /// bypass the cache (not currently used — QF chapter info is
+    /// effectively static).
+    func fetchChapterInfo(
+        chapterNumber: Int,
+        language: String = "en",
+        forceRefresh: Bool = false
+    ) async throws -> ChapterInfo {
+        if !forceRefresh,
+           let cached = SharedChapterInfoCache.shared.load(chapter: chapterNumber, language: language) {
+            return cached
+        }
         let response: ChapterInfoResponse = try await getPublic(
             "\(Self.publicContentBase)/chapters/\(chapterNumber)/info",
             queryItems: [URLQueryItem(name: "language", value: language)]
         )
+        SharedChapterInfoCache.shared.store(
+            response.chapterInfo, chapter: chapterNumber, language: language
+        )
         return response.chapterInfo
+    }
+
+    /// Synchronous cache peek — returns chapter info only if already on
+    /// disk/in memory, never hits the network. The surah header uses
+    /// this to render `short_text` instantly on open when it's cached,
+    /// then falls back to an async fetch for the cold case.
+    func cachedChapterInfo(chapterNumber: Int, language: String = "en") -> ChapterInfo? {
+        SharedChapterInfoCache.shared.load(chapter: chapterNumber, language: language)
     }
 
     // MARK: - Tafsir (Content API)

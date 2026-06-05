@@ -192,8 +192,17 @@ struct VerseCell: View {
         //
         // Transliteration mode disables the bidi pass because Latin
         // characters flow LTR.
-        let bidiOn = settings.arabicMixedDirection == .rtl &&
-                     !vocabularyStore.useTransliteration
+        //
+        // A COMPLETE Arabic ayah (every word substituted to Arabic)
+        // always reads right-to-left, even when the user picked LTR
+        // "mixed line flow". LTR mode is for mixed English+Arabic lines
+        // where English anchors the reading order — but when there's no
+        // English left, a pure-Arabic line laid out LTR reads backwards
+        // (tester report on complete ayahs). So force the bidi pass on
+        // when the whole line is Arabic.
+        let allArabic = !raw.isEmpty && raw.allSatisfy { isArabicDisplay($0.1) }
+        let bidiOn = !vocabularyStore.useTransliteration &&
+                     (settings.arabicMixedDirection == .rtl || allArabic)
 
         return AnyView(
             WrappingHStack(alignment: .leading, spacing: 4, bidiAware: bidiOn) {
@@ -245,7 +254,11 @@ struct VerseCell: View {
         // Arabic. Render the transliteration only when the user picked
         // it AND they're not already in transliteration substitution
         // mode (where the substitution view itself is in Latin letters).
-        if settings.verseExtraLine == .transliteration && !vocabularyStore.useTransliteration {
+        // (Previously also required `!useTransliteration`, which made the
+        // control do nothing in transliteration-substitution mode — the
+        // "always English" tester report. Now it honours the picker in
+        // every mode.)
+        if settings.verseExtraLine == .transliteration {
             let text = verse.words?
                 .filter { $0.isWord }
                 .compactMap { $0.transliteration?.text }
@@ -263,19 +276,14 @@ struct VerseCell: View {
 
     // MARK: - Translation
 
-    /// Saheeh full-verse English, rendered verbatim — exactly as
-    /// published, no reconstruction, no per-word slicing. Now the
-    /// primary English surface of each verse since the line above is
-    /// canonical Arabic only.
-    ///
-    /// Unconditional render: the per-word Arabic line above carries no
-    /// English at all, so the user always needs the Saheeh sentence
-    /// to read meaning. Old `verseExtraLine == .translation` gate
-    /// removed — the setting now only controls the optional
-    /// transliteration row, not whether the translation appears.
+    /// Saheeh full-verse English, rendered verbatim. Gated by the
+    /// "Show under each ayah" Settings picker: Translation shows it,
+    /// Transliteration shows transliteration instead, None hides both.
     @ViewBuilder
     private var translationLine: some View {
-        if let translation = verse.translations?.first {
+        if settings.verseExtraLine == .translation,
+           let translation = verse.translations?.first
+        {
             Text(translation.text.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression))
                 .font(.system(size: settings.translationFontSize))
                 .foregroundStyle(AyyatColors.textPrimary)

@@ -4,7 +4,7 @@ import SwiftUI
 struct ContentView: View {
     @Environment(QuranStore.self) private var quranStore
     @State private var nav = AppNavigation()
-    @AppStorage("hasSeenBetaWelcome_v21") private var hasSeenBetaWelcome = false
+    @AppStorage("hasSeenBetaWelcome_v23") private var hasSeenBetaWelcome = false
     @State private var showBetaWelcome = false
 
     var body: some View {
@@ -79,13 +79,24 @@ final class AppNavigation {
     var selectedTab: AppTab = .read
     var readPath = NavigationPath()
 
+    /// Set when navigation should land on a SPECIFIC verse rather than
+    /// the top of the surah (e.g. the "Ayah of the Day" card, which
+    /// previously dropped the user at verse 1). VerseReaderView reads
+    /// and clears this on appear, scrolling to the target verse. Nil
+    /// means "open at the saved / top position" (the default).
+    var pendingVerseKey: String?
+
     /// Switch to the Read tab and push the chapter so the user lands
     /// directly in the verse reader. Replaces the current path instead
     /// of appending — that way repeated bookmark / continue-reading taps
     /// don't stack multiple readers on top of each other, which caused
     /// the back gesture to loop through stale chapters.
-    func openInRead(chapterId: Int) {
+    ///
+    /// Pass `verseKey` to scroll to a specific ayah on arrival (e.g.
+    /// "3:154"); omit it to open at the top / last-read position.
+    func openInRead(chapterId: Int, verseKey: String? = nil) {
         selectedTab = .read
+        pendingVerseKey = verseKey
         readPath = NavigationPath()
         readPath.append(chapterId)
     }
@@ -680,29 +691,31 @@ struct SettingsTab: View {
                     }
                     .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
 
-                    // Mixed-line direction. RTL is the default — within a
-                    // line that has both English and Arabic, the Arabic
-                    // words read right-to-left within themselves (natural
-                    // Arabic flow). English words stay in their natural
-                    // left-to-right order; only Arabic runs reorder.
-                    // Fully-Arabic verses always read RTL regardless.
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Mixed line flow")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(AyyatColors.textPrimary)
-                        Picker("Mixed line flow", selection: $s.arabicMixedDirection) {
-                            Text("RTL").tag(SettingsManager.ArabicMixedDirection.rtl)
-                            Text("LTR").tag(SettingsManager.ArabicMixedDirection.ltr)
+                    // Mixed-line direction. Only meaningful when the
+                    // reader is in Arabic-script mode — transliteration
+                    // mode renders Latin characters that always flow
+                    // LTR, so the toggle has no effect there. Hidden
+                    // entirely in transliteration mode to keep Settings
+                    // honest about what each control does.
+                    if !vocabularyStore.useTransliteration {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Mixed line flow")
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(AyyatColors.textPrimary)
+                            Picker("Mixed line flow", selection: $s.arabicMixedDirection) {
+                                Text("RTL").tag(SettingsManager.ArabicMixedDirection.rtl)
+                                Text("LTR").tag(SettingsManager.ArabicMixedDirection.ltr)
+                            }
+                            .pickerStyle(.segmented)
+                            .labelsHidden()
+                            Text(s.arabicMixedDirection == .rtl
+                                 ? "Arabic words read right-to-left within the line. English stays in its natural order."
+                                 : "Everything reads left-to-right in recitation order.")
+                                .font(.system(size: 11))
+                                .foregroundStyle(AyyatColors.textSecondary)
                         }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        Text(s.arabicMixedDirection == .rtl
-                             ? "Arabic words read right-to-left within the line. English stays in its natural order."
-                             : "Everything reads left-to-right in recitation order.")
-                            .font(.system(size: 11))
-                            .foregroundStyle(AyyatColors.textSecondary)
+                        .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
                     }
-                    .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
                 } header: {
                     Text("Display")
                 }

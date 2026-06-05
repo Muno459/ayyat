@@ -185,6 +185,42 @@ final class QuranDatabase: Sendable {
             }
         }
     }
+
+    // MARK: - Themes
+
+    /// Tafsir-derived section themes for a chapter, in ayah order.
+    /// Each theme covers a contiguous range (e.g. 12:4–6). The reader
+    /// uses these for section dividers above the first verse of each
+    /// range; the surah TOC lists them; the study sheet shows the
+    /// full version under "About this passage".
+    func fetchThemes(forChapter chapterId: Int) throws -> [AyahTheme] {
+        try dbQueue.read { db in
+            let rows = try Row.fetchAll(db, sql: """
+                SELECT id, surah_number, ayah_from, ayah_to,
+                       theme_full, theme_short, tags
+                FROM themes
+                WHERE surah_number = ?
+                ORDER BY ayah_from, ayah_to
+            """, arguments: [chapterId])
+
+            return rows.map { row in
+                let tagsRaw: String? = row["tags"]
+                let tags: [String] = tagsRaw
+                    .flatMap { $0.data(using: .utf8) }
+                    .flatMap { try? JSONDecoder().decode([String].self, from: $0) }
+                    ?? []
+                return AyahTheme(
+                    id: row["id"],
+                    surahNumber: row["surah_number"],
+                    ayahFrom: row["ayah_from"],
+                    ayahTo: row["ayah_to"],
+                    themeFull: row["theme_full"],
+                    themeShort: row["theme_short"] ?? "",
+                    tags: tags
+                )
+            }
+        }
+    }
 }
 
 // MARK: - Error

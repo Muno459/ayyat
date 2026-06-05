@@ -28,13 +28,13 @@ struct DailyAyahCard: View {
 
     var body: some View {
         Button {
-            // Open the verse's chapter in the Read tab. Cross-tab nav via
-            // AppNavigation: flip selectedTab to .read and push the
-            // chapter so the back gesture lands cleanly on the chapter list.
+            // Open the verse's chapter in the Read tab AND scroll to the
+            // exact ayah. Passing verseKey makes VerseReaderView land on
+            // e.g. 3:154 rather than the top of the surah (tester report).
             guard let v = verse else { return }
             let chapterId = Int(v.verseKey.split(separator: ":").first ?? "1") ?? 1
             Haptics.light()
-            nav.openInRead(chapterId: chapterId)
+            nav.openInRead(chapterId: chapterId, verseKey: v.verseKey)
         } label: {
             content
                 .contentShape(Rectangle())
